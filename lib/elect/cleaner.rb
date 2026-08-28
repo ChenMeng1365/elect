@@ -22,8 +22,8 @@ module Elect
 
       cleaned = text.gsub(Pattern::REGEX, "")
 
-      # 压缩连续空行（保留最多 2 换行 = 1 空行）
-      cleaned.gsub!(/\n{3,}/, "\n\n")
+      # 压缩连续空行（保留最多 2 换行 = 1 空行），兼容 CRLF
+      cleaned.gsub!(/(?:\r\n|\n){3,}/, "\n\n")
 
       # 移除首尾多余空白
       cleaned.strip!

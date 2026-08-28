@@ -36,37 +36,62 @@ module Elect
     # 对非列表中字段同样宽容——只要 AIGC: dict 下有任意子键即匹配，
     # 这样未来新增字段也可被自动识别。
     #
+    # 换行兼容：用 \r?\n 同时匹配 LF 和 CRLF。
+    #
     REGEX = /
       (?:
-        ^---[ \t]*\n
-        [ \t]*AIGC:[ \t]*\n
-        (?:[ \t]+[A-Za-z_][A-Za-z0-9_]*:[ \t]*[^\n]*\n)+
-        [ \t]*---[ \t]*\n?
+        ^---[ \t]*\r?\n
+        [ \t]*AIGC:[ \t]*\r?\n
+        (?:[ \t]+[A-Za-z_][A-Za-z0-9_]*:[ \t]*[^\r\n]*\r?\n)+
+        [ \t]*---[ \t]*\r?\n?
       )
     /x.freeze
 
     # 匹配水印块，返回 MatchData 或 nil
     #
     def self.match(text)
-      REGEX.match(text)
+      s = sanitize(text)
+      REGEX.match(s)
     end
 
     # 判断是否包含水印
     #
     def self.watermarked?(text)
-      REGEX.match?(text)
+      s = sanitize(text)
+      REGEX.match?(s)
     end
 
     # 统计水印块数量
     #
     def self.count(text)
-      text.scan(REGEX).size
+      s = sanitize(text)
+      s.scan(REGEX).size
     end
 
     # 提取所有水印块的文本（供调试用）
     #
     def self.extract(text)
-      text.scan(REGEX)
+      s = sanitize(text)
+      s.scan(REGEX)
     end
+
+    # 对非 UTF-8 合法字节做替换，避免 scan/match 抛 ArgumentError。
+    # 如果传入的 String 编码不是 utf-8，先强制转码再清洗非法字节。
+    #
+    def self.sanitize(text)
+      return text if text.encoding == Encoding::UTF_8 && text.valid_encoding?
+      if text.encoding != Encoding::UTF_8
+        begin
+          text = text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+          return text if text.valid_encoding?
+        rescue Encoding::UndefinedConversionError, Encoding::ConverterNotFoundError
+          # 走 fallback
+        end
+      end
+      # encoding 是 utf-8 但有非法字节，或转码失败：直接 force + clean
+      text.dup.force_encoding(Encoding::UTF_8).encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "?")
+    end
+
+    private_class_method :sanitize
   end
 end

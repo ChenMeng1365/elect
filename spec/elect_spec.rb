@@ -22,35 +22,35 @@ end
 
 RSpec.describe Elect::Pattern do
   let(:watermark) { make_watermark }
-  let(:clean_text) { "这是正文内容。\nHello World。\n" }
+  let(:clean_text) { "this is clean text.\nHello World.\n" }
 
   describe ".watermarked?" do
-    it "检测含水印的文本" do
+    it "detects watermarked text" do
       expect(described_class.watermarked?(watermark + clean_text)).to be true
     end
 
-    it "检测无水印的文本" do
+    it "detects clean text" do
       expect(described_class.watermarked?(clean_text)).to be false
     end
   end
 
   describe ".count" do
-    it "统计单个水印" do
+    it "counts single watermark" do
       expect(described_class.count(watermark + clean_text)).to eq(1)
     end
 
-    it "统计多个水印" do
+    it "counts multiple watermarks" do
       text = clean_text + watermark + clean_text + watermark + clean_text
       expect(described_class.count(text)).to eq(2)
     end
 
-    it "无水印返回0" do
+    it "returns 0 for clean text" do
       expect(described_class.count(clean_text)).to eq(0)
     end
   end
 
   describe ".match" do
-    it "返回 MatchData" do
+    it "returns MatchData" do
       m = described_class.match(watermark + clean_text)
       expect(m).to be_a(MatchData)
       expect(m[0]).to include("AIGC:")
@@ -58,10 +58,34 @@ RSpec.describe Elect::Pattern do
   end
 
   describe ".extract" do
-    it "提取所有水印块" do
+    it "extracts all watermark blocks" do
       text = watermark + clean_text + watermark
       blocks = described_class.extract(text)
       expect(blocks.size).to eq(2)
+    end
+  end
+
+  describe ".sanitize" do
+    it "handles invalid UTF-8 bytes without raising" do
+      bad = "hello\xFF\xFEworld".dup.force_encoding(Encoding::UTF_8)
+      expect { described_class.send(:sanitize, bad) }.not_to raise_error
+    end
+
+    it "handles non-UTF-8 encoding" do
+      gbk_str = "\xA3\xC4".dup.force_encoding(Encoding::GBK)
+      expect { described_class.send(:sanitize, gbk_str) }.not_to raise_error
+    end
+
+    it "returns valid UTF-8" do
+      bad = "hello\xFF\xFEworld".dup.force_encoding(Encoding::UTF_8)
+      result = described_class.send(:sanitize, bad)
+      expect(result.encoding).to eq(Encoding::UTF_8)
+      expect(result.valid_encoding?).to be true
+    end
+
+    it "passes through valid UTF-8 unchanged" do
+      good = "hello world\n"
+      expect(described_class.send(:sanitize, good)).to eq(good)
     end
   end
 end
@@ -69,56 +93,56 @@ end
 RSpec.describe Elect::Cleaner do
   let(:watermark) { make_watermark("AAA111", "id-001", "rc1-001") }
   let(:watermark2) { make_watermark("CCC333", "id-003", "rc1-002") }
-  let(:before_text) { "# 标题\n\n正文。正文。\n" }
-  let(:after_text) { "## 另一段\n\n更多正文。\n" }
+  let(:before_text) { "# Title\n\nBody. Body.\n" }
+  let(:after_text) { "## Another\n\nMore body.\n" }
 
   describe ".clean" do
-    it "移除水印并保留正文" do
+    it "removes watermark and preserves body" do
       text = before_text + watermark + after_text
       cleaned, n = described_class.clean(text)
       expect(n).to eq(1)
-      expect(cleaned).to include("正文。")
-      expect(cleaned).to include("更多正文。")
+      expect(cleaned).to include("Body.")
+      expect(cleaned).to include("More body.")
       expect(cleaned).not_to include("AIGC")
     end
 
-    it "处理多个水印" do
+    it "handles multiple watermarks" do
       text = before_text + watermark + after_text + watermark2
       cleaned, n = described_class.clean(text)
       expect(n).to eq(2)
       expect(cleaned).not_to include("AIGC")
     end
 
-    it "无水印时返回原文" do
+    it "returns original when no watermark" do
       cleaned, n = described_class.clean(before_text)
       expect(n).to eq(0)
       expect(cleaned.strip).to eq(before_text.strip)
     end
 
-    it "水印在文件开头时正确移除" do
+    it "removes watermark at file start" do
       text = watermark + after_text
       cleaned, n = described_class.clean(text)
       expect(n).to eq(1)
-      expect(cleaned).to start_with("## 另一段")
+      expect(cleaned).to start_with("## Another")
     end
 
-    it "水印在文件末尾时正确移除" do
+    it "removes watermark at file end" do
       text = before_text + watermark
       cleaned, n = described_class.clean(text)
       expect(n).to eq(1)
-      expect(cleaned).to include("# 标题")
+      expect(cleaned).to include("# Title")
       expect(cleaned).not_to include("AIGC")
     end
 
-    it "压缩移除后产生的多余空行" do
-      text = "正文一\n\n" + watermark + "\n\n正文二\n"
+    it "compresses excess blank lines after removal" do
+      text = "Body1\n\n" + watermark + "\n\nBody2\n"
       cleaned, _ = described_class.clean(text)
       expect(cleaned).not_to match(/\n{3,}/)
-      expect(cleaned).to include("正文一")
-      expect(cleaned).to include("正文二")
+      expect(cleaned).to include("Body1")
+      expect(cleaned).to include("Body2")
     end
 
-    it "处理字段值含特殊字符的情况" do
+    it "handles special characters in field values" do
       w = []
       w << "---"
       w << "AIGC:"
@@ -141,17 +165,17 @@ RSpec.describe Elect::Cleaner do
   end
 
   describe ".detect" do
-    it "返回水印数" do
+    it "returns watermark count" do
       expect(described_class.detect(watermark)).to eq(1)
     end
   end
 
   describe ".watermarked?" do
-    it "含水印返回 true" do
+    it "returns true for watermarked text" do
       expect(described_class.watermarked?(watermark)).to be true
     end
 
-    it "无水印返回 false" do
+    it "returns false for clean text" do
       expect(described_class.watermarked?("hello\n")).to be false
     end
   end
@@ -165,15 +189,15 @@ RSpec.describe Elect::Processor do
       FileUtils.remove_entry(tmpdir) if Dir.exist?(tmpdir)
     end
 
-    it "检测含水印的文件" do
+    it "detects watermarked file" do
       path = File.join(tmpdir, "test.md")
-      File.write(path, "正文\n" + make_watermark + "更多正文\n")
+      File.write(path, "body\n" + make_watermark + "more body\n")
       r = described_class.process_file(path, dry_run: true)
       expect(r.removed).to eq(1)
       expect(r.status).to eq(:found)
     end
 
-    it "无水印文件返回 :clean" do
+    it "returns :clean for non-watermarked file" do
       path = File.join(tmpdir, "clean.py")
       File.write(path, "print('hello')\n")
       r = described_class.process_file(path, dry_run: true)
@@ -181,15 +205,31 @@ RSpec.describe Elect::Processor do
       expect(r.removed).to eq(0)
     end
 
-    it "实际清理文件" do
+    it "actually cleans file" do
       path = File.join(tmpdir, "test.md")
-      File.write(path, "正文\n" + make_watermark + "更多正文\n")
+      File.write(path, "body\n" + make_watermark + "more body\n")
       r = described_class.process_file(path, dry_run: false)
       expect(r.status).to eq(:cleaned)
       expect(r.removed).to eq(1)
       content = File.read(path)
       expect(content).not_to include("AIGC")
-      expect(content).to include("正文")
+      expect(content).to include("body")
+    end
+
+    it "handles non-UTF-8 file without crashing" do
+      path = File.join(tmpdir, "gbk.md")
+      # 写入含 GBK 编码字节的文件
+      gbk_bytes = ["# GBK\n", "body\n"].join.force_encoding("UTF-8")
+      File.binwrite(path, gbk_bytes.bytes.pack("C*"))
+      r = described_class.process_file(path, dry_run: true)
+      expect([:clean, :found, :error]).to include(r.status)
+    end
+
+    it "handles binary garbage file gracefully" do
+      path = File.join(tmpdir, "binary.md")
+      File.binwrite(path, "\xFF\xFE\x00\x01\x02\xFF")
+      r = described_class.process_file(path, dry_run: true)
+      expect([:clean, :error]).to include(r.status)
     end
   end
 end

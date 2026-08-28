@@ -45,18 +45,14 @@ module Elect
         return result
       end
 
+      # 统一走二进制读取 + 编码强制转换，避免非 UTF-8 文件触发 ArgumentError
       raw = begin
-        p.read(encoding: "utf-8")
-      rescue ArgumentError
-        # 非UTF-8文件，尝试强制转换
-        begin
-          data = p.binmode.read
-          data.encode("utf-8", invalid: :replace, undef: :replace)
-        rescue => e
-          warn "[elect] 跳过 #{p}: #{e.message}" if verbose
-          result.status = :error
-          return result
+        data = File.binread(p.to_s)
+        data = data.force_encoding(Encoding::UTF_8)
+        unless data.valid_encoding?
+          data = data.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "?")
         end
+        data
       rescue => e
         warn "[elect] 跳过 #{p}: #{e.message}" if verbose
         result.status = :error
