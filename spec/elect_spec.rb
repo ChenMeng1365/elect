@@ -65,6 +65,23 @@ RSpec.describe Elect::Pattern do
     end
   end
 
+  describe ".ai_gen_count" do
+    it "counts lines starting with > AI生成" do
+      text = "> AI生成\n正文\n> AI生成：本段由 AI 生成\n"
+      expect(described_class.ai_gen_count(text)).to eq(2)
+    end
+
+    it "returns 0 when no such line" do
+      expect(described_class.ai_gen_count("> 普通引用\n")).to eq(0)
+      expect(described_class.ai_gen_count(">> AI生成嵌套引用\n")).to eq(0)
+      expect(described_class.ai_gen_count("> AIGC：普通文本\n")).to eq(0)
+    end
+
+    it "matches indented lines" do
+      expect(described_class.ai_gen_count("  > AI生成：x\n")).to eq(1)
+    end
+  end
+
   describe ".sanitize" do
     it "handles invalid UTF-8 bytes without raising" do
       bad = "hello\xFF\xFEworld".dup.force_encoding(Encoding::UTF_8)
@@ -162,17 +179,61 @@ RSpec.describe Elect::Cleaner do
       expect(cleaned).to include("before")
       expect(cleaned).to include("after")
     end
+
+    it "removes lines starting with > AI生成" do
+      text = "正文\n\n> AI生成：本段内容由 AI 生成\n\n继续正文\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).not_to include("AI生成")
+      expect(cleaned).to include("正文")
+      expect(cleaned).to include("继续正文")
+    end
+
+    it "removes multiple > AI生成 lines" do
+      text = "> AI生成\nhead\n> AI生成：第二段\ntail\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(2)
+      expect(cleaned).not_to include("AI生成")
+      expect(cleaned).to include("head")
+      expect(cleaned).to include("tail")
+    end
+
+    it "removes watermark blocks and > AI生成 lines together" do
+      text = before_text + watermark + "> AI生成\n" + after_text
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(2)
+      expect(cleaned).not_to include("AIGC")
+      expect(cleaned).not_to include("AI生成")
+      expect(cleaned).to include("Body.")
+      expect(cleaned).to include("More body.")
+    end
+
+    it "keeps normal blockquote lines untouched" do
+      text = "> 普通引用内容\n\n> AI生成\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).to include("> 普通引用内容")
+      expect(cleaned).not_to include("AI生成")
+    end
   end
 
   describe ".detect" do
     it "returns watermark count" do
       expect(described_class.detect(watermark)).to eq(1)
     end
+
+    it "returns combined count for watermark and AI lines" do
+      expect(described_class.detect(watermark + "> AI生成\n")).to eq(2)
+    end
   end
 
   describe ".watermarked?" do
     it "returns true for watermarked text" do
       expect(described_class.watermarked?(watermark)).to be true
+    end
+
+    it "returns true for > AI生成 line" do
+      expect(described_class.watermarked?("> AI生成\n")).to be true
     end
 
     it "returns false for clean text" do

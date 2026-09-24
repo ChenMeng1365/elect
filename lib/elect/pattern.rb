@@ -47,6 +47,16 @@ module Elect
       )
     /x.freeze
 
+    # 以 `> AI生成` 开头的行（Markdown 块引用格式的 AI 生成提示标记）。
+    #
+    # 形如:
+    #   > AI生成
+    #   > AI生成：本节内容由 AI 生成
+    #
+    # 匹配整行并连同换行符一起删除，兼容 LF / CRLF。
+    #
+    AI_GEN_LINE = /^[ \t]*>[ \t]*AI生成[^\r\n]*\r?\n/.freeze
+
     # 匹配水印块，返回 MatchData 或 nil
     #
     def self.match(text)
@@ -66,6 +76,13 @@ module Elect
     def self.count(text)
       s = sanitize(text)
       s.scan(REGEX).size
+    end
+
+    # 统计以 `> AI生成` 开头的行数
+    #
+    def self.ai_gen_count(text)
+      s = sanitize(text)
+      s.scan(AI_GEN_LINE).size
     end
 
     # 提取所有水印块的文本（供调试用）

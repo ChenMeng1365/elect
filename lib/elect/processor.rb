@@ -68,7 +68,7 @@ module Elect
       if dry_run
         result.removed = n
         result.status = :found
-        puts "  [DRY] #{p} — 发现 #{n} 处水印"
+        puts "  [DRY] #{p} — 发现 #{n} 处水印/AI标记"
         return result
       end
 
@@ -76,7 +76,7 @@ module Elect
       p.write(cleaned, encoding: "utf-8")
       result.removed = removed
       result.status = :cleaned
-      puts "  [OK]  #{p} — 移除 #{removed} 处水印" if verbose
+      puts "  [OK]  #{p} — 移除 #{removed} 处水印/AI标记" if verbose
       result
     end
 
@@ -129,9 +129,9 @@ module Elect
       puts "  扫描完毕"
       puts "=" * 50
       puts "  扫描文件 : #{total}"
-      puts "  发现水印 : #{found + cleaned} 个文件"
-      puts "  已清理   : #{cleaned} 个文件 (共移除 #{total_rm} 处水印)"
-      puts "  无水印   : #{clean} 个文件"
+      puts "  发现标记 : #{found + cleaned} 个文件"
+      puts "  已清理   : #{cleaned} 个文件 (共移除 #{total_rm} 处水印/AI标记)"
+      puts "  无标记   : #{clean} 个文件"
       puts "  跳过     : #{skipped}"
       puts "  错误     : #{errors}" if errors.positive?
       puts "=" * 50

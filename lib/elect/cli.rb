@@ -70,7 +70,7 @@ module Elect
             elect [选项] <文件或目录...>
 
           示例:
-            elect ./src                  # 清理 src 目录下所有水印
+            elect ./src                  # 清理 src 目录下所有水印与 AI 标记
             elect -d ./docs              # 仅检测不修改（dry-run）
             elect -v main.py             # 清理单个文件，详细输出
             elect -e md,txt ./docs       # 只扫描 md 和 txt
