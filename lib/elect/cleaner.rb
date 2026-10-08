@@ -21,17 +21,21 @@ module Elect
       n = detect(text)
       return [text, 0] if n.zero?
 
+      # 探测原始换行符类型，压缩空行与补尾换行时保持一致，
+      # 避免 CRLF 文件被混入 LF（反之亦然）。
+      nl = text.include?("\r\n") ? "\r\n" : "\n"
+
       cleaned = text.gsub(Pattern::REGEX, "")
       cleaned = cleaned.gsub(Pattern::AI_GEN_LINE, "")
 
       # 压缩连续空行（保留最多 2 换行 = 1 空行），兼容 CRLF
-      cleaned.gsub!(/(?:\r\n|\n){3,}/, "\n\n")
+      cleaned.gsub!(/(?:\r\n|\n){3,}/, nl + nl)
 
       # 移除首尾多余空白
       cleaned.strip!
 
       # 确保文件结尾有且仅有一个换行
-      cleaned << "\n" unless cleaned.empty?
+      cleaned << nl unless cleaned.empty?
 
       [cleaned, n]
     end

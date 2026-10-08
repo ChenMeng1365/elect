@@ -73,7 +73,9 @@ module Elect
       end
 
       cleaned, removed = Cleaner.clean(raw)
-      p.write(cleaned, encoding: "utf-8")
+      # 用二进制模式写回，避免 Windows 文本模式把 \r\n 里的 \n
+      # 二次转成 \r\n，产生 \r\r\n 导致每行后多出一个空行。
+      File.binwrite(p.to_s, cleaned)
       result.removed = removed
       result.status = :cleaned
       puts "  [OK]  #{p} — 移除 #{removed} 处水印/AI标记" if verbose

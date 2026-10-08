@@ -215,6 +215,43 @@ RSpec.describe Elect::Cleaner do
       expect(cleaned).to include("> 普通引用内容")
       expect(cleaned).not_to include("AI生成")
     end
+
+    # 回归测试：CRLF 文件清理后不应产生 \r\r\n，换行符类型应保持一致
+    it "preserves CRLF line endings without doubling \r" do
+      crlf_watermark = make_watermark.gsub("\n", "\r\n")
+      text = crlf_watermark + "第一行正文。\r\n第二行正文。\r\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).not_to include("AIGC")
+      expect(cleaned).to include("第一行正文。")
+      expect(cleaned).to include("第二行正文。")
+      # 核心断言：不能出现 \r\r\n 这种病态换行
+      expect(cleaned).not_to include("\r\r\n")
+      # 中间换行符保持 CRLF
+      expect(cleaned).to include("第一行正文。\r\n第二行正文。")
+      # 结尾换行符也是 CRLF
+      expect(cleaned).to end_with("\r\n")
+    end
+
+    it "compresses CRLF blank lines without introducing LF" do
+      crlf_watermark = make_watermark.gsub("\n", "\r\n")
+      # 水印块前后各有空行，删除后产生 3 连续 CRLF，应压缩为 2 个 CRLF（而非 LF）
+      text = "Body1\r\n\r\n" + crlf_watermark + "\r\n\r\nBody2\r\n"
+      cleaned, _ = described_class.clean(text)
+      expect(cleaned).not_to match(/(?:\r\n|\n){3,}/)
+      expect(cleaned).not_to include("\r\r\n")
+      # 压缩后的空行应使用 CRLF 而非 LF
+      expect(cleaned).to include("Body1\r\n\r\nBody2")
+      expect(cleaned).to end_with("\r\n")
+    end
+
+    it "keeps LF line endings for LF files" do
+      text = make_watermark + "第一行。\n第二行。\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).not_to include("\r")
+      expect(cleaned).to end_with("\n")
+    end
   end
 
   describe ".detect" do
@@ -291,6 +328,24 @@ RSpec.describe Elect::Processor do
       File.binwrite(path, "\xFF\xFE\x00\x01\x02\xFF")
       r = described_class.process_file(path, dry_run: true)
       expect([:clean, :error]).to include(r.status)
+    end
+
+    # 回归测试：CRLF 文件清理后写回磁盘，字节层面不得出现 \r\r\n
+    # 这正是"单行变成多空一行"bug 的根因：Windows 文本模式把 \r\n 里的 \n
+    # 二次转成 \r\n，产生 \r\r\n，编辑器视为多一个空行。
+    it "writes CRLF file back without doubling \r" do
+      path = File.join(tmpdir, "crlf.md")
+      crlf_watermark = make_watermark.gsub("\n", "\r\n")
+      File.binwrite(path, crlf_watermark + "第一行正文。\r\n第二行正文。\r\n")
+
+      r = described_class.process_file(path, dry_run: false)
+      expect(r.status).to eq(:cleaned)
+      expect(r.removed).to eq(1)
+
+      raw = File.binread(path)
+      expect(raw).not_to include("\r\r\n".b)
+      expect(raw).to include("第一行正文。\r\n第二行正文。".b)
+      expect(raw).to end_with("\r\n".b)
     end
   end
 end
