@@ -80,6 +80,16 @@ RSpec.describe Elect::Pattern do
     it "matches indented lines" do
       expect(described_class.ai_gen_count("  > AI生成：x\n")).to eq(1)
     end
+
+    it "counts the last line without trailing newline" do
+      expect(described_class.ai_gen_count("> AI生成")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n> AI生成")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n> AI生成：本段由 AI 生成")).to eq(1)
+    end
+
+    it "does not match > AI生成 in mid-line without line start" do
+      expect(described_class.ai_gen_count("正文 > AI生成\n")).to eq(0)
+    end
   end
 
   describe ".sanitize" do
@@ -208,6 +218,25 @@ RSpec.describe Elect::Cleaner do
       expect(cleaned).to include("More body.")
     end
 
+    it "removes a trailing > AI生成 line without newline" do
+      text = "# 标题\n\n正文段落。\n\n> AI生成"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).not_to include("AI生成")
+      expect(cleaned).to include("正文段落。")
+      expect(cleaned).to end_with("\n")
+    end
+
+    it "removes a mid-text > AI生成 line followed by no newline at EOF" do
+      text = "head\n> AI生成：尾段
+tail\n> AI生成"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(2)
+      expect(cleaned).not_to include("AI生成")
+      expect(cleaned).to include("head")
+      expect(cleaned).to include("tail")
+    end
+
     it "keeps normal blockquote lines untouched" do
       text = "> 普通引用内容\n\n> AI生成\n"
       cleaned, n = described_class.clean(text)
@@ -262,6 +291,10 @@ RSpec.describe Elect::Cleaner do
     it "returns combined count for watermark and AI lines" do
       expect(described_class.detect(watermark + "> AI生成\n")).to eq(2)
     end
+
+    it "counts trailing AI line without newline" do
+      expect(described_class.detect(watermark + "> AI生成")).to eq(2)
+    end
   end
 
   describe ".watermarked?" do
@@ -271,6 +304,10 @@ RSpec.describe Elect::Cleaner do
 
     it "returns true for > AI生成 line" do
       expect(described_class.watermarked?("> AI生成\n")).to be true
+    end
+
+    it "returns true for > AI生成 without trailing newline" do
+      expect(described_class.watermarked?("正文\n> AI生成")).to be true
     end
 
     it "returns false for clean text" do

@@ -54,8 +54,10 @@ module Elect
     #   > AI生成：本节内容由 AI 生成
     #
     # 匹配整行并连同换行符一起删除，兼容 LF / CRLF。
+    # 行尾换行可选：`> AI生成` 为最后一行且不带结尾换行时同样命中，
+    # 只要顶头（行首，允许空白缩进）出现即捕捉。
     #
-    AI_GEN_LINE = /^[ \t]*>[ \t]*AI生成[^\r\n]*\r?\n/.freeze
+    AI_GEN_LINE = /^[ \t]*>[ \t]*AI生成[^\r\n]*\r?\n?/.freeze
 
     # 匹配水印块，返回 MatchData 或 nil
     #
