@@ -59,6 +59,24 @@ module Elect
     #
     AI_GEN_LINE = /^[ \t]*>[ \t]*AI生成[^\r\n]*\r?\n?/.freeze
 
+    # 独占一整行的裸 `AI生成` 文本（txt 等纯文本文件的常见水印形态）。
+    #
+    # 形如（前后都是换行符，即字符串 "\nAI生成\n"）:
+    #   AI生成
+    #
+    # 匹配整行并连同结尾换行符一起删除——上一行的换行保留、本行及其
+    # 换行删除，上下两行直接相连，效果等价于把 "\nAI生成\n" 替换为
+    # "\n"，避免干扰项目配套文件的内容结构。
+    #
+    # 约束（防止误伤正文）:
+    #   - 整行内容必须恰好是 `AI生成`（允许行首/行尾空白）
+    #   - `AI生成技术`、`本段讲AI生成` 等行内文字不命中
+    #     —— `AI生成` 之后若不是换行或文件末尾，整体匹配失败
+    #   - `> AI生成` 行由 AI_GEN_LINE 负责，二者互不重叠
+    #   - 兼容 LF / CRLF；行处文件末尾无结尾换行时同样命中
+    #
+    AI_GEN_PLAIN_LINE = /^[ \t]*AI生成[ \t]*(?:\r?\n|\z)/.freeze
+
     # 匹配水印块，返回 MatchData 或 nil
     #
     def self.match(text)
@@ -85,6 +103,13 @@ module Elect
     def self.ai_gen_count(text)
       s = sanitize(text)
       s.scan(AI_GEN_LINE).size
+    end
+
+    # 统计独占一整行的裸 `AI生成` 行数
+    #
+    def self.ai_gen_plain_count(text)
+      s = sanitize(text)
+      s.scan(AI_GEN_PLAIN_LINE).size
     end
 
     # 提取所有水印块的文本（供调试用）

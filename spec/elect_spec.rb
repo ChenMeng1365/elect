@@ -92,6 +92,51 @@ RSpec.describe Elect::Pattern do
     end
   end
 
+  describe ".ai_gen_plain_count" do
+    it "counts a standalone AI生成 line surrounded by newlines" do
+      expect(described_class.ai_gen_plain_count("正文\nAI生成\n正文\n")).to eq(1)
+    end
+
+    it "matches at file start without leading newline" do
+      expect(described_class.ai_gen_plain_count("AI生成\n正文\n")).to eq(1)
+    end
+
+    it "matches at file end without trailing newline" do
+      expect(described_class.ai_gen_plain_count("正文\nAI生成")).to eq(1)
+    end
+
+    it "matches when the whole file is just AI生成" do
+      expect(described_class.ai_gen_plain_count("AI生成")).to eq(1)
+    end
+
+    it "counts consecutive standalone lines" do
+      expect(described_class.ai_gen_plain_count("a\nAI生成\nAI生成\nb\n")).to eq(2)
+    end
+
+    it "matches CRLF line endings" do
+      expect(described_class.ai_gen_plain_count("正文\r\nAI生成\r\n正文\r\n")).to eq(1)
+    end
+
+    it "allows leading/trailing whitespace on the line" do
+      expect(described_class.ai_gen_plain_count("正文\n  AI生成  \n正文\n")).to eq(1)
+    end
+
+    it "does not match in-line occurrences in normal prose" do
+      expect(described_class.ai_gen_plain_count("AI生成技术正在改变世界\n")).to eq(0)
+      expect(described_class.ai_gen_plain_count("本段讲AI生成\n")).to eq(0)
+      expect(described_class.ai_gen_plain_count("正文 AI生成\n")).to eq(0)
+    end
+
+    it "does not match lines carrying suffix text" do
+      expect(described_class.ai_gen_plain_count("AI生成：本段内容由 AI 生成\n")).to eq(0)
+    end
+
+    it "does not double count > AI生成 lines (owned by ai_gen_count)" do
+      expect(described_class.ai_gen_plain_count("> AI生成\n")).to eq(0)
+      expect(described_class.ai_gen_plain_count("> AI生成：x\n")).to eq(0)
+    end
+  end
+
   describe ".sanitize" do
     it "handles invalid UTF-8 bytes without raising" do
       bad = "hello\xFF\xFEworld".dup.force_encoding(Encoding::UTF_8)
@@ -245,6 +290,66 @@ tail\n> AI生成"
       expect(cleaned).not_to include("AI生成")
     end
 
+    it "replaces a standalone AI生成 line with a single newline" do
+      text = "line1\nAI生成\nline2\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      # 核心断言："\nAI生成\n" → "\n"，上下两行直接相连，不多出空行
+      expect(cleaned).to eq("line1\nline2\n")
+    end
+
+    it "removes a standalone AI生成 line at file start" do
+      text = "AI生成\n正文\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).to eq("正文\n")
+    end
+
+    it "removes a standalone AI生成 line at file end without trailing newline" do
+      text = "# 标题\n\n正文段落。\nAI生成"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).to eq("# 标题\n\n正文段落。\n")
+    end
+
+    it "removes consecutive standalone AI生成 lines" do
+      text = "head\nAI生成\nAI生成\ntail\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(2)
+      expect(cleaned).to eq("head\ntail\n")
+    end
+
+    it "replaces a standalone AI生成 line in CRLF files keeping CRLF" do
+      text = "line1\r\nAI生成\r\nline2\r\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).to eq("line1\r\nline2\r\n")
+      expect(cleaned).not_to include("\r\r\n")
+    end
+
+    it "blank-line-adjacent standalone lines do not leave extra blank lines" do
+      text = "Body1\n\nAI生成\n\nBody2\n"
+      cleaned, _ = described_class.clean(text)
+      expect(cleaned).to eq("Body1\n\nBody2\n")
+    end
+
+    it "removes watermark blocks and both AI生成 line styles together" do
+      text = before_text + watermark + "AI生成\n" + "> AI生成\n" + after_text
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(3)
+      expect(cleaned).not_to include("AIGC")
+      expect(cleaned).not_to include("AI生成")
+      expect(cleaned).to include("Body.")
+      expect(cleaned).to include("More body.")
+    end
+
+    it "keeps in-line AI生成 words in normal prose untouched" do
+      text = "AI生成技术正在改变世界。\n本段讨论 AI生成 的应用。\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(0)
+      expect(cleaned).to eq(text)
+    end
+
     # 回归测试：CRLF 文件清理后不应产生 \r\r\n，换行符类型应保持一致
     it "preserves CRLF line endings without doubling \r" do
       crlf_watermark = make_watermark.gsub("\n", "\r\n")
@@ -295,6 +400,14 @@ tail\n> AI生成"
     it "counts trailing AI line without newline" do
       expect(described_class.detect(watermark + "> AI生成")).to eq(2)
     end
+
+    it "returns combined count for watermark and both AI line styles" do
+      expect(described_class.detect(watermark + "> AI生成\n" + "AI生成\n")).to eq(3)
+    end
+
+    it "counts standalone AI生成 line alone" do
+      expect(described_class.detect("正文\nAI生成\n" + "AI生成")).to eq(2)
+    end
   end
 
   describe ".watermarked?" do
@@ -308,6 +421,14 @@ tail\n> AI生成"
 
     it "returns true for > AI生成 without trailing newline" do
       expect(described_class.watermarked?("正文\n> AI生成")).to be true
+    end
+
+    it "returns true for standalone AI生成 line" do
+      expect(described_class.watermarked?("正文\nAI生成\n正文")).to be true
+    end
+
+    it "returns true for standalone AI生成 without trailing newline" do
+      expect(described_class.watermarked?("正文\nAI生成")).to be true
     end
 
     it "returns false for clean text" do
@@ -349,6 +470,17 @@ RSpec.describe Elect::Processor do
       content = File.read(path)
       expect(content).not_to include("AIGC")
       expect(content).to include("body")
+    end
+
+    # 回归测试：txt 文件中独占一行的裸 AI生成 行，写入回盘后应字节级等价于
+    # 把 "\nAI生成\n" 替换为 "\n"，不引入空行、不改变换行符风格。
+    it "cleans a txt file with standalone AI生成 line byte-exactly" do
+      path = File.join(tmpdir, "note.txt")
+      File.binwrite(path, "配置说明第一行\nAI生成\n配置说明第二行\n")
+      r = described_class.process_file(path, dry_run: false)
+      expect(r.status).to eq(:cleaned)
+      expect(r.removed).to eq(1)
+      expect(File.binread(path)).to eq("配置说明第一行\n配置说明第二行\n".b)
     end
 
     it "handles non-UTF-8 file without crashing" do
