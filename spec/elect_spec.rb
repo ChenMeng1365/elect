@@ -90,6 +90,35 @@ RSpec.describe Elect::Pattern do
     it "does not match > AI生成 in mid-line without line start" do
       expect(described_class.ai_gen_count("正文 > AI生成\n")).to eq(0)
     end
+
+    it "matches markdown emphasis wrapped marks" do
+      expect(described_class.ai_gen_count("正文\n> **AI生成**\n")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n> __AI生成__\n")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n> *AI生成*\n")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n> _AI生成_\n")).to eq(1)
+    end
+
+    it "matches a full-width quote mark" do
+      expect(described_class.ai_gen_count("正文\n＞AI生成\n")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n＞ AI生成\n")).to eq(1)
+    end
+
+    it "matches blanks inside the AI生成 word" do
+      expect(described_class.ai_gen_count("正文\n> AI 生成\n")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n> AI\u3000生成\n")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n> AI\u00A0生成\n")).to eq(1)
+    end
+
+    it "matches widened variants at EOF without trailing newline" do
+      expect(described_class.ai_gen_count("正文\n> **AI生成**")).to eq(1)
+      expect(described_class.ai_gen_count("正文\n＞ AI 生成")).to eq(1)
+    end
+
+    it "still ignores nested quotes and mid-line marks after widening" do
+      expect(described_class.ai_gen_count(">> **AI生成**\n")).to eq(0)
+      expect(described_class.ai_gen_count("正文 ＞AI生成\n")).to eq(0)
+      expect(described_class.ai_gen_count("> 本文讨论 AI生成 技术\n")).to eq(0)
+    end
   end
 
   describe ".ai_gen_plain_count" do
@@ -134,6 +163,27 @@ RSpec.describe Elect::Pattern do
     it "does not double count > AI生成 lines (owned by ai_gen_count)" do
       expect(described_class.ai_gen_plain_count("> AI生成\n")).to eq(0)
       expect(described_class.ai_gen_plain_count("> AI生成：x\n")).to eq(0)
+      expect(described_class.ai_gen_plain_count("＞AI生成\n")).to eq(0)
+    end
+
+    it "counts emphasis wrapped standalone lines" do
+      expect(described_class.ai_gen_plain_count("正文\n**AI生成**\n正文\n")).to eq(1)
+      expect(described_class.ai_gen_plain_count("正文\n__AI生成__\n正文\n")).to eq(1)
+      expect(described_class.ai_gen_plain_count("正文\n*AI生成*\n正文\n")).to eq(1)
+    end
+
+    it "counts standalone lines with blanks inside the word" do
+      expect(described_class.ai_gen_plain_count("正文\nAI 生成\n正文\n")).to eq(1)
+      expect(described_class.ai_gen_plain_count("正文\nAI\u3000生成\n正文\n")).to eq(1)
+    end
+
+    it "counts an emphasis wrapped line at EOF without newline" do
+      expect(described_class.ai_gen_plain_count("正文\n**AI生成**")).to eq(1)
+    end
+
+    it "does not match widened forms carrying suffix text or list bullets" do
+      expect(described_class.ai_gen_plain_count("**AI生成**技术正在改变世界\n")).to eq(0)
+      expect(described_class.ai_gen_plain_count("* AI生成\n")).to eq(0)
     end
   end
 
@@ -345,6 +395,42 @@ tail\n> AI生成"
 
     it "keeps in-line AI生成 words in normal prose untouched" do
       text = "AI生成技术正在改变世界。\n本段讨论 AI生成 的应用。\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(0)
+      expect(cleaned).to eq(text)
+    end
+
+    it "removes emphasis wrapped and full-width quote marks" do
+      text = "正文\n\n> **AI生成**\n\n＞AI生成\n\n继续正文\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(2)
+      expect(cleaned).not_to include("AI生成")
+      expect(cleaned).to include("继续正文")
+    end
+
+    it "removes marks with blanks inside the word" do
+      text = "正文\n> AI 生成\ntail\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).to eq("正文\ntail\n")
+    end
+
+    it "removes an emphasis wrapped standalone line byte-exactly" do
+      text = "line1\n**AI生成**\nline2\n"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).to eq("line1\nline2\n")
+    end
+
+    it "removes a widened variant at EOF without trailing newline" do
+      text = "# 标题\n\n正文段落。\n\n> **AI生成**"
+      cleaned, n = described_class.clean(text)
+      expect(n).to eq(1)
+      expect(cleaned).to eq("# 标题\n\n正文段落。\n")
+    end
+
+    it "keeps prose that merely mentions the widened forms" do
+      text = "本段讨论 AI 生成 技术。\n> 引文：AI生成的边界\n"
       cleaned, n = described_class.clean(text)
       expect(n).to eq(0)
       expect(cleaned).to eq(text)
